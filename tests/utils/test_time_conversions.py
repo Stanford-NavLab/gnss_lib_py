@@ -6,7 +6,7 @@ __authors__ = "Ashwin Kanhere, Sriramya Bhamidipati"
 __date__ = "28 Jul 2022"
 
 from datetime import datetime, timedelta, timezone
-from pytz import timezone as py_timezone
+from zoneinfo import ZoneInfo
 import pytest
 
 import numpy as np
@@ -290,8 +290,7 @@ def test_tz_conversion():
         out_utc_time = tc.tzinfo_to_utc(local_time)
         assert exp_utc_time == out_utc_time
     # Check time conversion when timezone other than UTC is given
-    us_western = py_timezone('US/Pacific')
-    western_time = us_western.localize(datetime(2022, 8, 10, 12, 51, 9))
+    western_time = datetime(2022, 8, 10, 12, 51, 9, tzinfo=ZoneInfo("US/Pacific"))
     out_utc_time = tc.tzinfo_to_utc(western_time)
     assert exp_utc_time == out_utc_time
 

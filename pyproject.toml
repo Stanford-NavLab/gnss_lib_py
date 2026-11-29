@@ -1,33 +1,39 @@
-[tool.poetry]
+[project]
 name = "gnss-lib-py"
 version = "1.2.0"
 description = "Modular Python tool for parsing, analyzing, and visualizing Global Navigation Satellite Systems (GNSS) data and state estimates"
-authors = ["Derek Knowles <betabison@gmail.com>",
-           "Ashwin Kanhere <LastNameFirstName@gmail.com",
-           "Daniel Neamati <dneamati@stanford.edu>",
-           ]
 license = "MIT"
 readme = "README.md"
-homepage = "https://github.com/Stanford-NavLab/gnss_lib_py"
-documentation = "https://gnss-lib-py.readthedocs.io/en/latest/"
+requires-python = ">=3.11.5, <3.16"
+authors = [
+    { name = "Derek Knowles", email = "betabison@gmail.com" },
+    { name = "Ashwin Kanhere", email = "LastNameFirstName@gmail.com" },
+    { name = "Daniel Neamati", email = "dneamati@stanford.edu" },
+]
 keywords = ["gnss"]
+dynamic = ["classifiers", "dependencies"]
+
+[project.urls]
+Homepage = "https://github.com/Stanford-NavLab/gnss_lib_py"
+Repository = "https://github.com/Stanford-NavLab/gnss_lib_py"
+Documentation = "https://gnss-lib-py.readthedocs.io/en/latest/"
+
+[tool.poetry]
 classifiers = [
-    "Programming Language :: Python :: 3",
-    "License :: OSI Approved :: MIT License",
     "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3.11",
 ]
 
 [tool.poetry.dependencies]
-python = ">=3.11.5, < 3.16"
 numpy = "^2.1.0"
-pandas = "^2.0.0"
+pandas = "^3.0.0"
 georinex = "<=1.16.1"
 unlzw3 = "^0.2.3"
 pynmea2 = "^1.19.0"
 scipy = "^1.14.1"
 matplotlib = "^3.10.0"
 plotly = "^7.0.0"
-kaleido = "0.2.1"
+kaleido = "^1.0.0"
 requests = "^2.32.0"
 xarray = "<=2024.7.0"
 
@@ -50,5 +56,5 @@ notebook = ">=7.0.0"
 ipykernel = "^7.0.0"
 
 [build-system]
-requires = ["poetry-core>=1.0.0"]
+requires = ["poetry-core>=2.0.0"]
 build-backend = "poetry.core.masonry.api"
