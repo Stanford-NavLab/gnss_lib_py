@@ -66,3 +66,16 @@ The following error is possible when building the documentation.
 Pandoc is now a dependency for building the documentation. Check the
 :ref:`Pandoc installation instructions<install_pandoc>` under the
 :ref:`developer installation instructions<developer install>`.
+
+Saving :code:`plot_map` images fails (Chrome not found)
+-------------------------------------------------------
+
+Static image export via :code:`plot_map(..., save=True)` uses :code:`kaleido` (>=1.0.0),
+which renders Plotly figures using Google Chrome or Chromium. If Chrome is not installed
+on your system, install Google Chrome or download a compatible local browser binary with:
+
+.. code-block:: bash
+
+   plotly_get_chrome
+
+(or :code:`poetry run plotly_get_chrome` inside a Poetry environment).

@@ -8,7 +8,7 @@ __date__ = "27 Jan 2022"
 import os
 import pathlib
 from math import floor
-from multiprocessing import Process
+from multiprocessing import Pipe, Process
 
 import numpy as np
 import pandas as pd
@@ -21,7 +21,8 @@ from gnss_lib_py.navdata.navdata import NavData
 from gnss_lib_py.navdata.operations import find_wildcard_indexes
 
 def plot_map(*args, sections=0, save=False, prefix="",
-             fname=None, width=730, height=520, **kwargs):
+             fname=None, width=730, height=520,
+             map_style="carto-voyager", **kwargs):
     """Map lat/lon trajectories on map.
 
     By increasing the ``sections`` parameter, it is possible to output
@@ -40,22 +41,23 @@ def plot_map(*args, sections=0, save=False, prefix="",
         timestamps using the ``gps_millis`` row.
     save : bool
         Save figure if true. Defaults to saving the figure in the
-        Results folder.
+        results folder. Requires Google Chrome or Chromium (or running
+        ``plotly_get_chrome``) for static image export via Kaleido.
     prefix : string
         File prefix to add to filename.
     fname : string or path-like
         Path to save figure to. If not None, ``fname`` is passed
-        directly to matplotlib's savefig fname parameter and prefix will
-        be overwritten.
+        directly to plotly's ``write_image`` file parameter and prefix
+        will be overwritten.
     width : int
         Figure width in pixels.
     height : int
         Figure height in pixels.
-    mapbox_style : str
-        Can optionally be included as one of the ``**kwargs``
-        Free options include ``open-street-map``, ``white-bg``,
-        ``carto-positron``, ``carto-darkmatter``, ``stamen-terrain``,
-        ``stamen-toner``, and ``stamen-watercolor``.
+    map_style : str
+        Basemap style to use. Defaults to ``carto-voyager``.
+        Free options include ``carto-voyager``, ``carto-voyager-nolabels``,
+        ``carto-positron``, ``carto-darkmatter``, and ``white-bg``.
+        Can also be passed as ``mapbox_style`` for backward compatibility.
 
     Returns
     -------
@@ -100,22 +102,25 @@ def plot_map(*args, sections=0, save=False, prefix="",
                                 lons=figure_df["longitude"].to_numpy(),
                                 width_to_height=float(0.9*width)/height)
 
-    fig = px.scatter_mapbox(figure_df,
-                            lat="latitude",
-                            lon="longitude",
-                            color="Trajectory",
-                            color_discrete_map=color_discrete_map,
-                            zoom=zoom,
-                            center=center,
-                            width = width,
-                            height = height,
-                            )
-    fig.update_layout(mapbox_style="open-street-map")
+    if "mapbox_style" in kwargs:
+        map_style = kwargs.pop("mapbox_style")
+
+    fig = px.scatter_map(figure_df,
+                         lat="latitude",
+                         lon="longitude",
+                         color="Trajectory",
+                         color_discrete_map=color_discrete_map,
+                         zoom=zoom,
+                         center=center,
+                         width=width,
+                         height=height,
+                         map_style=map_style,
+                         )
     fig.update_layout(margin={"r": 0, "t": 0, "l": 0, "b": 0})
     fig.update_layout(**kwargs)
 
     if sections <= 1:
-        if save: # pragma: no cover
+        if save:
             _save_plotly(fig, titles="map", prefix=prefix, fnames=fname,
                          width=width, height=height)
         return fig
@@ -132,24 +137,24 @@ def plot_map(*args, sections=0, save=False, prefix="",
         zoom, center = _zoom_center(lats=zoomed_df["latitude"].to_numpy(),
                                     lons=zoomed_df["longitude"].to_numpy(),
                                     width_to_height=float(0.9*width)/height)
-        fig = px.scatter_mapbox(figure_df,
-                                lat="latitude",
-                                lon="longitude",
-                                color="Trajectory",
-                                color_discrete_map=color_discrete_map,
-                                zoom=zoom,
-                                center=center,
-                                width = width,
-                                height = height,
-                                )
-        fig.update_layout(mapbox_style="open-street-map")
+        fig = px.scatter_map(figure_df,
+                             lat="latitude",
+                             lon="longitude",
+                             color="Trajectory",
+                             color_discrete_map=color_discrete_map,
+                             zoom=zoom,
+                             center=center,
+                             width=width,
+                             height=height,
+                             map_style=map_style,
+                             )
         fig.update_layout(margin={"r": 0, "t": 0, "l": 0, "b": 0})
         fig.update_layout(**kwargs)
 
         figs.append(fig)
         titles.append("map_section_" + str(time_idx + 1))
 
-    if save: # pragma: no cover
+    if save:
         _save_plotly(figs, titles=titles, prefix=prefix, fnames=fname,
                      width=width, height=height)
     return figs
@@ -214,7 +219,7 @@ def _zoom_center(lats, lons, width_to_height = 1.25):
     return zoom, center
 
 def _save_plotly(figures, titles=None, prefix="", fnames=None,
-                 width=730, height=520): # pragma: no cover
+                 width=730, height=520):
     """Saves figures to file.
 
     Parameters
@@ -264,23 +269,52 @@ def _save_plotly(figures, titles=None, prefix="", fnames=None,
             fname = fnames[fig_idx]
 
         while True:
-            # sometimes writing a plotly image hanges for an unknown
+            # sometimes writing a plotly image hangs for an unknown
             # reason. Hence, we call write_image in a process that is
             # automatically terminated after 180 seconds if nothing
             # happens.
-            process = Process(target=_write_plotly,
-                               name="write_plotly",
-                               args=(figure,fname,width,height))
+            recv_conn, send_conn = Pipe(duplex=False)
+            process = Process(target=_write_plotly_worker,
+                              name="write_plotly",
+                              args=(figure, fname, width, height, send_conn))
             process.start()
+            send_conn.close()
 
             process.join(180)
             if process.is_alive():
                 process.terminate()
                 process.join()
+                recv_conn.close()
                 continue
+
+            try:
+                error = recv_conn.recv()
+            except EOFError:
+                error = None
+            finally:
+                recv_conn.close()
+            if error is not None:
+                raise error
+            if process.exitcode != 0:
+                raise RuntimeError(
+                    f"Failed to save plotly figure to {fname} "
+                    f"(process exited with code {process.exitcode})."
+                )
             break
 
-def _write_plotly(figure, fname, width, height): # pragma: no cover
+
+def _write_plotly_worker(figure, fname, width, height, err_conn):
+    """Run ``_write_plotly`` in a child process and forward exceptions."""
+    try:
+        _write_plotly(figure, fname, width, height)
+    except Exception as err: # pylint: disable=broad-exception-caught
+        err_conn.send(err)
+        raise
+    finally:
+        err_conn.close()
+
+
+def _write_plotly(figure, fname, width, height):
     """Saves figure to file.
 
     Automatically zooms out if plotly throws a ValueError when trying
@@ -302,12 +336,14 @@ def _write_plotly(figure, fname, width, height): # pragma: no cover
     while True:
         try:
             figure.write_image(fname,
-                               width = width,
-                               height = height,
+                               width=width,
+                               height=height,
                                )
             break
-        except ValueError as error:
-            figure.layout.mapbox.zoom -= 1
-            if figure.layout.mapbox.zoom < 1:
-                print(error)
-                break
+        except ValueError:
+            if hasattr(figure.layout, "map") and figure.layout.map.zoom is not None:
+                figure.layout.map.zoom -= 1
+                if figure.layout.map.zoom < 1:
+                    raise
+            else:
+                raise
