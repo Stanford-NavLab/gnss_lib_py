@@ -460,7 +460,10 @@ def ecef_to_el_az(rx_pos, sv_pos):
     p_ven = np.dot(ecef_to_ven, pseudorange)
     # Calculate elevation and azimuth in degrees
     el_az = np.zeros([2, sv_pos.shape[1]])
-    el_az[0,:] = np.rad2deg((np.pi/2. - np.arccos(p_ven[0,:])))
+    # rounding can leave the vertical component of the unit vector just
+    # outside of [-1, 1] for a satellite at the zenith or nadir
+    p_vertical = np.clip(p_ven[0,:], -1., 1.)
+    el_az[0,:] = np.rad2deg((np.pi/2. - np.arccos(p_vertical)))
     el_az[1,:] = np.rad2deg(np.arctan2(p_ven[1,:],p_ven[2,:]))
 
     # wrap from 0 to 360
