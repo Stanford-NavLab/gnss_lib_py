@@ -534,14 +534,15 @@ def test_issue_192_minimal_reproduction(): # pylint: disable=too-many-locals
 def test_leap_second_round_trips_all_modes(): # pylint: disable=too-many-locals
     """Test bidirectional conversions across all 18 historical leap seconds.
 
-    Verifies round-trip exactness for +/- 5 seconds around every leap-second
+    Verifies round-trip exactness for +/- 30 seconds around every leap-second
     transition across all 4 time modes (datetime, tow, gps_millis, unix_millis).
     """
     leap_seconds = [ls for ls in tc.LEAPSECONDS_TABLE if ls != tc.GPS_EPOCH_0]
 
+    # Cover the full GPS-UTC offset (up to 18 s), not just the last 5 s.
+    offsets = range(-30, 31)
     for ls_utc in leap_seconds:
-        # Sample +/- 5 seconds around midnight UTC (all representable UTC seconds)
-        for offset_sec in range(-5, 6):
+        for offset_sec in offsets:
             dt_orig = ls_utc + timedelta(seconds=offset_sec)
 
             # --- Mode 1: datetime <--> tow ---
@@ -587,7 +588,7 @@ def test_leap_second_round_trips_all_modes(): # pylint: disable=too-many-locals
             assert tow_from_gps == pytest.approx(tow, rel=0, abs=1e-6)
 
         # Also test array-based conversions for this leap second window
-        dts_array = np.array([ls_utc + timedelta(seconds=s) for s in range(-5, 6)])
+        dts_array = np.array([ls_utc + timedelta(seconds=s) for s in offsets])
         wks_arr, tows_arr = tc.datetime_to_tow(dts_array)
         dts_from_tow = tc.tow_to_datetime(wks_arr, tows_arr)
         np.testing.assert_array_equal(dts_from_tow, dts_array)
