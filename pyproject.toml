@@ -47,7 +47,7 @@ sphinx-copybutton = "^0.5.2"
 poetry-plugin-export = "^1.8.0"
 jupyter = "^1.1.0"
 notebook = ">=7.0.0"
-ipykernel = "^6.29.0"
+ipykernel = ">=6.29,<8.0"
 
 [build-system]
 requires = ["poetry-core>=1.0.0"]
