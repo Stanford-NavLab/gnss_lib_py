@@ -132,8 +132,8 @@ class RinexNav(NavData):
                             self.iono_params[start_gps_millis][constellation] \
                             = value
 
-        data.reset_index(inplace=True, drop=True)
-        data.sort_values('time', inplace=True, ignore_index=True)
+        data = data.reset_index(drop=True)
+        data = data.sort_values('time', ignore_index=True)
 
         if satellites is not None:
             data = data.loc[data['sv'].isin(satellites)]
@@ -204,21 +204,24 @@ class RinexNav(NavData):
         else:
             data = gr.load(rinex_path,
                                  verbose=self.verbose).to_dataframe()
-        data.dropna(how='all', inplace=True)
-        data.reset_index(inplace=True)
+        data = data.dropna(how='all')
+        data = data.reset_index()
         data_header = gr.rinexheader(rinex_path)
         leap_seconds = self.load_leapseconds(data_header)
         data['leap_seconds'] = leap_seconds
         data['source'] = rinex_path
-        data['t_oc'] = pd.to_numeric(data['time'] - consts.GPS_EPOCH_0.replace(tzinfo=None))
-        data['t_oc']  = 1e-9 * data['t_oc'] - consts.WEEKSEC * np.floor(1e-9 * data['t_oc'] / consts.WEEKSEC)
+        elapsed_sec = (data['time'] - consts.GPS_EPOCH_0.replace(tzinfo=None)).dt.total_seconds()
+        data['t_oc'] = elapsed_sec - consts.WEEKSEC * np.floor(elapsed_sec / consts.WEEKSEC)
         data['time'] = data['time'].dt.tz_localize('UTC')
         # Rename Keplerian orbital parameters to match a GLP standard
-        data.rename(columns={'M0': 'M_0', 'Eccentricity': 'e', 'Toe': 't_oe', 'DeltaN': 'deltaN', 'Cuc': 'C_uc', 'Cus': 'C_us',
-                             'Cic': 'C_ic', 'Crc': 'C_rc', 'Cis': 'C_is', 'Crs': 'C_rs', 'Io': 'i_0', 'Omega0': 'Omega_0'}, inplace=True)
-        data.rename(columns={'X': 'x_sv_m', 'dX': 'dx_sv_mps', 'dX2': 'dx2_sv_mps2',
-                             'Y': 'y_sv_m', 'dY': 'dy_sv_mps', 'dY2': 'dy2_sv_mps2',
-                             'Z': 'z_sv_m', 'dZ': 'dz_sv_mps', 'dZ2': 'dz2_sv_mps2'}, inplace=True)
+        data = data.rename(columns={
+            'M0': 'M_0', 'Eccentricity': 'e', 'Toe': 't_oe', 'DeltaN': 'deltaN',
+            'Cuc': 'C_uc', 'Cus': 'C_us', 'Cic': 'C_ic', 'Crc': 'C_rc',
+            'Cis': 'C_is', 'Crs': 'C_rs', 'Io': 'i_0', 'Omega0': 'Omega_0',
+            'X': 'x_sv_m', 'dX': 'dx_sv_mps', 'dX2': 'dx2_sv_mps2',
+            'Y': 'y_sv_m', 'dY': 'dy_sv_mps', 'dY2': 'dy2_sv_mps2',
+            'Z': 'z_sv_m', 'dZ': 'dz_sv_mps', 'dZ2': 'dz2_sv_mps2',
+        })
         return data, data_header
 
     def get_iono_params(self, rinex_header, constellations=None):

@@ -54,8 +54,8 @@ class RinexObs(NavData):
                 band = single_measure[1:]
                 if band not in rx_bands:
                     rx_bands.append(band)
-        obs_file.dropna(how='all', inplace=True)
-        obs_file.reset_index(inplace=True)
+        obs_file = obs_file.dropna(how='all')
+        obs_file = obs_file.reset_index()
         # Convert time to gps_millis
         datetime_series = [d.to_pydatetime().replace(tzinfo=timezone.utc)
                            for d in obs_file["time"]]

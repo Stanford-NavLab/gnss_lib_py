@@ -124,19 +124,25 @@ class NavData():
 
         dtypes = dict(pandas_df.dtypes)
         for row, dtype in dtypes.items():
-            if np.issubdtype(dtype,np.integer):
+            if pd.api.types.is_string_dtype(dtype):
+                dtype = object
+            elif pd.api.types.is_integer_dtype(dtype):
                 dtype = np.int64
             self.orig_dtypes[row] = dtype
 
-        if pandas_df.columns.dtype != object:
+        if not pd.api.types.is_string_dtype(pandas_df.columns.dtype):
             # default headers are Int64 type, but for the NavData
             # class they need to be strings
-            pandas_df.rename(str, axis="columns", inplace=True)
+            pandas_df = pandas_df.rename(str, axis="columns")
 
         self._build_navdata()
 
         for _, col_name in enumerate(pandas_df.columns):
-            new_value = pandas_df[col_name].to_numpy()
+            if pd.api.types.is_string_dtype(pandas_df[col_name].dtype):
+                new_value = pandas_df[col_name].to_numpy(dtype=object,
+                                                         na_value=np.nan)
+            else:
+                new_value = pandas_df[col_name].to_numpy()
             self[col_name] = new_value
 
     def from_numpy_array(self, numpy_array):

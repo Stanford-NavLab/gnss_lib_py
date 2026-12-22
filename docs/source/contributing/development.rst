@@ -285,8 +285,8 @@ New Package Release Workflow
 
       git checkout -b vX.Y.Z
 
-2. Open the ``pyproject.toml`` file and under the ``[tool.poetry]``
-   group change the ``version = X.Y.Z`` variable to match the new
+2. Open the ``pyproject.toml`` file and under the ``[project]``
+   group change the ``version = "X.Y.Z"`` variable to match the new
    package version number.
 
 3. Create a new pull request and merge to the ``main`` branch using the
@@ -336,7 +336,7 @@ Updating Dependencies and GitHub Workflows
       * Update the single Python test version in ``.github/workflows/pip-install.yml``,
         ``.github/workflows/pylint.yml``, and ``.github/workflows/pypi-release.yml``.
       * Update ``build.tools.python`` in ``.readthedocs.yaml``.
-      * Update ``python = ">=3.10, < 3.15"`` in ``pyproject.toml``. Consider
+      * Update ``requires-python = ">=3.11.5, <3.16"`` in ``pyproject.toml``. Consider
         updating the dependency major versions in ``pyproject.toml`` at the
         same time if necessary.
       * Update references in ``docs/source/install.rst`` and

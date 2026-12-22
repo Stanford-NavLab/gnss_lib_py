@@ -97,15 +97,14 @@ def test_smartloc_raw_df_equivalence(smartloc_raw, pd_df):
     measure_df["heading_rx_gt_rad"] = -measure_df["heading_rx_gt_rad"]  + np.pi/2.
     measure_df["heading_rx_gt_rad"] = wrap_0_to_2pi(measure_df["heading_rx_gt_rad"])
     inverse_row_map = {v : k for k,v in smartloc_raw._row_map().items()}
-    measure_df.rename(columns=inverse_row_map, inplace=True)
+    measure_df = measure_df.rename(columns=inverse_row_map)
     nlos_idx = 'NLOS (0 == no, 1 == yes, # == No Information)'
     nlos_new = 'NLOS (0 == no, 1 == yes, 2 == No Information)'
-    measure_df.rename(columns={nlos_new:nlos_idx}, inplace=True)
-    measure_df.drop(columns='gps_millis',inplace=True)
+    measure_df = measure_df.rename(columns={nlos_new:nlos_idx})
+    measure_df = measure_df.drop(columns='gps_millis')
     pd_df['GNSS identifier (gnssId) []'] = pd_df['GNSS identifier (gnssId) []'].str.lower()
     pd_df[nlos_idx] = pd.to_numeric(pd_df[nlos_idx].replace('#','2'))
-    pd_df.drop(columns="GPSWeek [weeks]",inplace=True)
-    pd_df.drop(columns="GPSSecondsOfWeek [s]",inplace=True)
+    pd_df = pd_df.drop(columns=["GPSWeek [weeks]", "GPSSecondsOfWeek [s]"])
     pd.testing.assert_frame_equal(pd_df.sort_index(axis=1),
                                   measure_df.sort_index(axis=1),
                                   check_dtype=False, check_names=True)
