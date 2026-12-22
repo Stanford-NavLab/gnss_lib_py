@@ -338,6 +338,33 @@ def test_ecef_to_el_az_fails(set_sv_pos, set_rx_pos):
         ecef_to_el_az(set_rx_pos,set_sv_pos.T)
     assert "3xN" in str(excinfo.value)
 
+def test_ecef_to_el_az_zenith_nadir():
+    """Test elevation of satellites straight above and below the receiver.
+
+    The vertical component of the line of sight unit vector can round to
+    a magnitude slightly larger than one, which must not result in a NaN
+    elevation.
+
+    """
+
+    rng = np.random.default_rng(0)
+    num_rx = 500
+    rx_lla = np.vstack((rng.uniform(-90., 90., num_rx),
+                        rng.uniform(-180., 180., num_rx),
+                        rng.uniform(0., 1000., num_rx)))
+    # satellites along the ellipsoid normal through the receiver
+    offsets_m = np.array([[0., 0., 2.02E7]]).T
+    rx_ecef = geodetic_to_ecef(rx_lla)
+    zenith_ecef = geodetic_to_ecef(rx_lla + offsets_m)
+    nadir_ecef = geodetic_to_ecef(rx_lla - offsets_m)
+
+    for idx in range(num_rx):
+        sv_pos = np.hstack((zenith_ecef[:,[idx]], nadir_ecef[:,[idx]]))
+        el_az = ecef_to_el_az(rx_ecef[:,[idx]], sv_pos)
+        assert not np.any(np.isnan(el_az))
+        np.testing.assert_array_almost_equal(el_az[0,:], [90., -90.],
+                                             decimal=4)
+
 
 @pytest.mark.parametrize('navdata',[
                                     lazy_fixture('derived_2022'),
