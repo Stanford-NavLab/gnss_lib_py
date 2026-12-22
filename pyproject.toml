@@ -25,12 +25,18 @@ classifiers = [
 ]
 
 [tool.poetry.dependencies]
-numpy = "^2.1.0"
+numpy = [
+    { version = "^2.1.0", python = "<3.12" },
+    { version = "^2.5.0", python = ">=3.12" },
+]
 pandas = "^3.0.0"
 georinex = "<=1.16.1"
 unlzw3 = "^0.2.3"
 pynmea2 = "^1.19.0"
-scipy = "^1.14.1"
+scipy = [
+    { version = "^1.14.1", python = "<3.12" },
+    { version = "^1.18.0", python = ">=3.12" },
+]
 matplotlib = "^3.10.0"
 plotly = "^7.0.0"
 kaleido = "^1.0.0"
