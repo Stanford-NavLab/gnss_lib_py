@@ -248,3 +248,74 @@ def test_z_tracking(root_path):
 
     parsed_observation_codes = np.unique(rinex_navdata["observation_code"])
     assert sorted(expected_observation_codes) == sorted(parsed_observation_codes)
+
+
+@pytest.fixture(name="rinex_2_mixed_path")
+def fixture_rinex_2_mixed_path(root_path):
+    """Location of a mixed GPS/GLONASS/Galileo Rinex 2.11 .o file.
+
+    First two epochs of the file attached to issue #182 (NGS CORS
+    station PIE1, 2026-01-15), converted from Rinex 3.05 by gfzrnx.
+
+    Parameters
+    ----------
+    root_path : string
+        Folder location containing all Rinex .o files for unit tests.
+
+    Returns
+    -------
+    rinex_2_mixed_path : string
+        Path to Rinex 2.11 .o file.
+
+    """
+    rinex_2_mixed_path = os.path.join(root_path, 'rinex', 'obs',
+                                      'rinex2_obs_mixed.26o')
+    return rinex_2_mixed_path
+
+
+def test_rinex_obs_2_load_mixed(rinex_2_mixed_path):
+    """Test that a mixed Rinex 2.11 .o file loads (issue #182).
+
+    Expected counts were checked against an independent fixed-width
+    parse of the file and expected values against the raw file.
+
+    Parameters
+    ----------
+    rinex_2_mixed_path : string
+        Path to Rinex 2.11 .o file.
+
+    """
+    rinex_navdata = RinexObs(rinex_2_mixed_path)
+
+    assert rinex_navdata.shape == (10, 152)
+    times = np.unique(rinex_navdata['gps_millis'])
+    assert len(times) == 2
+    np.testing.assert_almost_equal(times[1] - times[0], 30000.)
+
+    # rows with a pseudorange for each constellation and signal type
+    expected_counts = {('gps', 'l1') : 18, ('gps', 'l2') : 14,
+                       ('gps', 'l5') : 10,
+                       ('glonass', 'g1') : 18, ('glonass', 'g2') : 16,
+                       ('galileo', 'e1') : 16, ('galileo', 'e5a') : 16,
+                       ('galileo', 'e6') : 12, ('galileo', 'e5b') : 16,
+                       ('galileo', 'e5') : 16}
+    for (gnss_id, signal_type), count in expected_counts.items():
+        signal_navdata = rinex_navdata.where('gnss_id', gnss_id, 'eq') \
+                                      .where('signal_type', signal_type, 'eq')
+        assert len(signal_navdata) == count, (gnss_id, signal_type)
+
+    first_epoch = rinex_navdata.where('gps_millis', times[0], 'eq')
+    # (gnss_sv_id, signal_type, observation_code, C, L, S) from the file
+    expected_values = [('G06', 'l1', '1', 21470483.713, 112828260.273, 48.594),
+                       ('G06', 'l2', '2', 21470487.693, 87918173.453, 52.406),
+                       ('G06', 'l5', '5', 21470483.055, 84254924.840, 42.125),
+                       ('E02', 'e5b', '7', 26530048.605, 106825539.085, 43.281)]
+    for case in expected_values:
+        sv_case = first_epoch.where('gnss_sv_id', case[0], 'eq') \
+                             .where('signal_type', case[1], 'eq')
+        assert len(sv_case) == 1
+        assert sv_case['observation_code'] == case[2]
+        np.testing.assert_almost_equal(sv_case['raw_pr_m'], case[3], decimal=3)
+        np.testing.assert_almost_equal(sv_case['carrier_phase'], case[4], decimal=3)
+        np.testing.assert_almost_equal(sv_case['cn0_dbhz'], case[5], decimal=3)
+        assert np.isnan(sv_case['raw_doppler_hz'])

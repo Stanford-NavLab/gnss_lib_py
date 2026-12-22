@@ -4,9 +4,12 @@ __authors__ = "Ashwin Kanhere"
 __date__ = "26 July 2023"
 
 from datetime import timezone
+from pathlib import Path
 
 import numpy as np
+import xarray as xr
 import georinex as gr
+from georinex.obs2 import rinexsystem2
 
 from gnss_lib_py.navdata.navdata import NavData
 import gnss_lib_py.utils.constants as consts
@@ -24,12 +27,16 @@ class RinexObs(NavData):
     instances. Inherits from NavData().
 
     This class has primarily been built with Rinex v3.05 in mind but it
-    should also work for prior Rinex versions.
+    also loads Rinex v2.11 files [4]_. Rinex v2 observation types only
+    carry a frequency number, so the ``observation_code`` row for those
+    files holds the frequency number alone (e.g. ``'1'`` instead of
+    ``'1C'``).
 
 
     References
     ----------
     .. [1] https://files.igs.org/pub/data/format/rinex305.pdf
+    .. [4] https://files.igs.org/pub/data/format/rinex211.txt
 
 
     """
@@ -45,9 +52,12 @@ class RinexObs(NavData):
 
         """
 
-        obs_file = gr.load(input_path).to_dataframe()
+        obs_file = self._load_obs_dataset(input_path).to_dataframe()
         obs_header = gr.rinexheader(input_path)
         obs_measure_types = obs_header['fields']
+        if not isinstance(obs_measure_types, dict):
+            # Rinex v2 headers list one set of types for all systems
+            obs_measure_types = {'all' : obs_measure_types}
         rx_bands = []
         for rx_measures in obs_measure_types.values():
             for single_measure in rx_measures:
@@ -121,6 +131,41 @@ class RinexObs(NavData):
         sort(self,'gps_millis', inplace=True)
 
     @staticmethod
+    def _load_obs_dataset(input_path):
+        """Load a Rinex observation file into an xarray Dataset.
+
+        Rinex v3 files are loaded with ``georinex.load``. For Rinex v1/v2
+        files, ``georinex.load`` (<= 1.16.1) merges each system into an
+        empty Dataset whose ``time`` coordinate is float64, which fails
+        with numpy 2 (``DTypePromotionError``, see issue #182). Rinex
+        v1/v2 files are therefore loaded one system at a time with
+        georinex and merged here.
+
+        Parameters
+        ----------
+        input_path : string or path-like
+            Path to rinex .o file
+
+        Returns
+        -------
+        obs_dataset : xarray.Dataset
+            Observations indexed by ``time`` and ``sv``.
+
+        """
+        input_path = Path(input_path).expanduser()
+        if int(gr.rinexinfo(input_path)['version']) not in (1, 2):
+            return gr.load(input_path)
+        system_datasets = []
+        for system in ('C', 'E', 'G', 'J', 'R', 'S'):
+            system_dataset = rinexsystem2(input_path, system=system)
+            if len(system_dataset.variables) > 0:
+                system_datasets.append(system_dataset)
+        obs_dataset = xr.merge(system_datasets)
+        if len(system_datasets) > 0:
+            obs_dataset.attrs = system_datasets[-1].attrs
+        return obs_dataset
+
+    @staticmethod
     def _measure_type_dict():
         """Map of Rinex observation measurement types to standard names.
 
@@ -154,7 +199,12 @@ class RinexObs(NavData):
 
         """
         signal_type_dict = {}
-        signal_type_dict['gps'] = {'1C' : 'l1',
+        # Rinex v2 frequency numbers (Section 10.1.1 of the Rinex v2.11
+        # spec) are included for the systems that Rinex v2.11 defines.
+        signal_type_dict['gps'] = {'1' : 'l1',
+                                   '2' : 'l2',
+                                   '5' : 'l5',
+                                   '1C' : 'l1',
                                    '1S' : 'l1',
                                    '1L' : 'l1',
                                    '1X' : 'l1',
@@ -177,7 +227,9 @@ class RinexObs(NavData):
                                    '5Q' : 'l5',
                                    '5X' : 'l5',
                                    }
-        signal_type_dict['glonass'] = {'1C' : 'g1',
+        signal_type_dict['glonass'] = {'1' : 'g1',
+                                       '2' : 'g2',
+                                       '1C' : 'g1',
                                        '1P' : 'g1',
                                        '4A' : 'g1a',
                                        '4B' : 'g1a',
@@ -191,7 +243,12 @@ class RinexObs(NavData):
                                        '3Q' : 'g3',
                                        '3X' : 'g3',
                                        }
-        signal_type_dict['galileo'] = {'1A' : 'e1',
+        signal_type_dict['galileo'] = {'1' : 'e1',
+                                       '5' : 'e5a',
+                                       '6' : 'e6',
+                                       '7' : 'e5b',
+                                       '8' : 'e5',
+                                       '1A' : 'e1',
                                        '1B' : 'e1',
                                        '1C' : 'e1',
                                        '1X' : 'e1',
@@ -211,7 +268,9 @@ class RinexObs(NavData):
                                        '6X' : 'e6',
                                        '6Z' : 'e6',
                                        }
-        signal_type_dict['sbas'] = {'1C' : 'l1',
+        signal_type_dict['sbas'] = {'1' : 'l1',
+                                    '5' : 'l5',
+                                    '1C' : 'l1',
                                     '5I' : 'l5',
                                     '5Q' : 'l5',
                                     '5X' : 'l5',
