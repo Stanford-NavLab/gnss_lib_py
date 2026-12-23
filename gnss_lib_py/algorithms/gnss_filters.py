@@ -103,7 +103,8 @@ def solve_gnss_ekf(measurements, init_dict = None,
         corr_pr_m = corr_pr_m[not_nan_indexes]
 
         # prediction step
-        predict_dict = {"delta_t" : delta_t}
+        # convert from milliseconds since the velocity is in meters/second
+        predict_dict = {"delta_t" : delta_t/1000.}
         gnss_ekf.predict(predict_dict=predict_dict)
 
         # update step

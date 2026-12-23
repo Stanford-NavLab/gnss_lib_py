@@ -139,6 +139,36 @@ def test_solve_gnss_ekf(derived_2021):
         assert row_index in str(excinfo.value)
 
 
+def test_solve_gnss_ekf_velocity(init_dict, params_dict):
+    """Test that the EKF finds the velocity of a moving receiver.
+
+    Parameters
+    ----------
+    init_dict : dict
+        Dictionary of initialization parameters
+    params_dict : dict
+        Dictionary of run-time parameters for GNSS-only EKF
+
+    """
+    pos_sv_m = params_dict['pos_sv_m']
+    num_svs = pos_sv_m.shape[1]
+    pos_0 = init_dict['state_0'][:3]
+    velocity = np.array([[10.], [-5.], [2.]])
+
+    # simulate one measurement per second and satellite
+    times = np.arange(30)
+    pr_m = [np.linalg.norm(pos_sv_m - (pos_0 + velocity*t), axis=0) for t in times]
+    navdata = NavData()
+    navdata["gps_millis"] = 1303770000000. + 1000.*np.repeat(times, num_svs)
+    for row_idx, row in enumerate(["x_sv_m","y_sv_m","z_sv_m"]):
+        navdata[row] = np.tile(pos_sv_m[row_idx], len(times))
+    navdata["corr_pr_m"] = np.concatenate(pr_m)
+
+    state_estimate = solve_gnss_ekf(navdata, init_dict=init_dict)
+    vel_ekf = state_estimate[["vx_rx_ekf_mps","vy_rx_ekf_mps","vz_rx_ekf_mps"],-1]
+    np.testing.assert_allclose(vel_ekf, velocity.reshape(-1), atol=0.01)
+
+
 def test_solve_gnss_ekf_fails(derived_2021):
     """Test expected fails for the GNSS EKF.
 
