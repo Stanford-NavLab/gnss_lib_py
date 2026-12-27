@@ -50,8 +50,8 @@ def test_add_csv(df_simple, csv_simple):
     data = op.concat(data,NavData(csv_path=csv_simple),axis=1)
     data_df = data.pandas_df()
     # Set up dataframe for comparison
-    df_types = {'names': object, 'integers': np.int64,
-                'floats': np.float64, 'strings': object}
+    df_types = {'names': str, 'integers': np.int64,
+                'floats': np.float64, 'strings': str}
     expected_df = pd.concat((df_simple,df_simple)).reset_index(drop=True)
     expected_df = expected_df.astype(df_types)
     pd.testing.assert_frame_equal(data_df.sort_index(axis=1),
@@ -110,7 +110,7 @@ def test_concat(df_simple):
     navdata = op.concat(navdata_1,navdata_1.copy())
     assert navdata.shape == (4,12)
     pandas_equiv = pd.concat((df_simple,df_simple),axis=0)
-    pandas_equiv.reset_index(drop=True, inplace=True)
+    pandas_equiv = pandas_equiv.reset_index(drop=True)
     pd.testing.assert_frame_equal(pandas_equiv.sort_index(axis=1),
                                   navdata.pandas_df().sort_index(axis=1),
                                   check_index_type=False,
@@ -125,7 +125,7 @@ def test_concat(df_simple):
               "strings":"strings_0"}
     df_simple_2 = df_simple.rename(mapper,axis=1)
     pandas_equiv = pd.concat((df_simple,df_simple_2),axis=1)
-    pandas_equiv.reset_index(drop=True, inplace=True)
+    pandas_equiv = pandas_equiv.reset_index(drop=True)
     pd.testing.assert_frame_equal(pandas_equiv.sort_index(axis=1),
                                   navdata.pandas_df().sort_index(axis=1),
                                   check_index_type=False,
@@ -175,7 +175,7 @@ def test_concat(df_simple):
               "strings":"strings_0"}
     df_simple_2 = df_simple.rename(mapper,axis=1)
     pandas_equiv = pd.concat((df_simple,df_simple_2),axis=1)
-    pandas_equiv.reset_index(drop=True, inplace=True)
+    pandas_equiv = pandas_equiv.reset_index(drop=True)
     pd.testing.assert_frame_equal(pandas_equiv.sort_index(axis=1),
                                   navdata.pandas_df().sort_index(axis=1),
                                   check_index_type=False,

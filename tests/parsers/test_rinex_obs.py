@@ -224,31 +224,6 @@ def test_rinex_obs_3_fails(rinex_mixed_values):
             sv_not_pseudo = rinex_frame.where('gnss_sv_id', 'G29', 'eq')
             assert len(sv_not_pseudo) == 0
 
-def test_z_tracking(root_path):
-    """Test z-tracking support.
-
-    Parameters
-    ----------
-    root_path : string
-        Folder location containing all Rinex 3 .o files for unit tests.
-
-    """
-    rinex_path = os.path.join(root_path, 'rinex', 'obs',
-                              'z_tracking.rnx')
-    rinex_navdata = RinexObs(rinex_path)
-
-    assert len(rinex_navdata) == 210
-    assert rinex_navdata.shape == (10,210)
-
-    # expected observation codes come from z_tracking.rnx header
-    # header also lists the 3Q measurements for glonass but none exist
-    # in this shortened version of the file
-    expected_observation_codes = ['1C','1W','2W','2L','5Q','7Q','2P',
-                                  '2C','2I','7I']
-
-    parsed_observation_codes = np.unique(rinex_navdata["observation_code"])
-    assert sorted(expected_observation_codes) == sorted(parsed_observation_codes)
-
 
 @pytest.mark.parametrize("version, band, expected_signal", [
     ("3.02", "1I", "b1"),
@@ -302,3 +277,28 @@ def test_beidou_b1_rinex_versions(tmp_path, version, band, expected_signal):
     rows = ["raw_pr_m", "carrier_phase", "raw_doppler_hz", "cn0_dbhz"]
     np.testing.assert_array_equal(beidou[rows], np.asarray(values["C01"]).T)
     np.testing.assert_array_equal(gps[rows], np.asarray(values["G01"]).T)
+
+def test_z_tracking(root_path):
+    """Test z-tracking support.
+
+    Parameters
+    ----------
+    root_path : string
+        Folder location containing all Rinex 3 .o files for unit tests.
+
+    """
+    rinex_path = os.path.join(root_path, 'rinex', 'obs',
+                              'z_tracking.rnx')
+    rinex_navdata = RinexObs(rinex_path)
+
+    assert len(rinex_navdata) == 210
+    assert rinex_navdata.shape == (10,210)
+
+    # expected observation codes come from z_tracking.rnx header
+    # header also lists the 3Q measurements for glonass but none exist
+    # in this shortened version of the file
+    expected_observation_codes = ['1C','1W','2W','2L','5Q','7Q','2P',
+                                  '2C','2I','7I']
+
+    parsed_observation_codes = np.unique(rinex_navdata["observation_code"])
+    assert sorted(expected_observation_codes) == sorted(parsed_observation_codes)
