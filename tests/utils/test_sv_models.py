@@ -287,6 +287,97 @@ def test_add_sv_state_wrapper(android_measurements, ephemeris_path, error_tol_de
                                         decimal=error_tol_dec['brd_eph'])
 
 
+@pytest.mark.parametrize("with_receiver", [True, False])
+def test_add_sv_states_rinex_signals(android_derived, ephemeris_path, with_receiver):
+    """Processing GPS L1 and L5 together must match each signal alone.
+
+    Parameters
+    ----------
+    android_derived : gnss_lib_py.parsers.google_decimeter.AndroidDerived2022
+        Measurements containing GPS L1 and L5 from the same satellites.
+    ephemeris_path : str
+        Directory containing the local broadcast data.
+    with_receiver : bool
+        Whether to estimate the propagation delay from the receiver position.
+    """
+    rows = ['gps_millis', 'gnss_id', 'sv_id', 'signal_type', 'raw_pr_m']
+    if with_receiver:
+        rows += ['x_rx_m', 'y_rx_m', 'z_rx_m']
+    gps = android_derived.where('gnss_id', 'gps').where('signal_type', ['l1', 'l5'])
+    measurements = gps.copy(rows=rows)
+    combined = sv_models.add_sv_states_rinex(measurements, ephemeris_path)
+    assert measurements.rows == rows
+    for row in rows:
+        np.testing.assert_array_equal(combined[row], measurements[row])
+    for signal in ['l1', 'l5']:
+        separate = sv_models.add_sv_states_rinex(
+            measurements.where('signal_type', signal), ephemeris_path)
+        # Broadcast states include clock bias, but not clock drift.
+        np.testing.assert_allclose(combined.where('signal_type', signal)[SV_KEYS[:-1]],
+                                   separate[SV_KEYS[:-1]], rtol=0, atol=1e-7, equal_nan=False)
+
+
+def test_add_sv_states_rinex_codes(start_time, ephemeris_path):
+    """Keep multiple codes, exact duplicates and interleaved epochs in input order.
+
+    Parameters
+    ----------
+    start_time : float
+        GPS milliseconds covered by the local broadcast data.
+    ephemeris_path : str
+        Directory containing the local broadcast data.
+    """
+    measurements = NavData()
+    offsets = np.array([100., 0., 10., 0., 0., 20.])
+    measurements['gps_millis'] = np.round(start_time, -2) + offsets
+    measurements['gnss_id'] = np.array(['gps'] * len(offsets))
+    measurements['sv_id'] = np.array([6, 6, 2, 6, 6, 6])
+    measurements['signal_type'] = np.array(['l2'] * len(offsets))
+    measurements['observation_code'] = np.array(['2X', '2W', '2W', '2X', '2W', '2X'])
+    measurements['raw_pr_m'] = np.array([23257250., 23257201., 21431744.,
+                                          23257207., 23257201., 23257216.])
+    combined = sv_models.add_sv_states_rinex(measurements, ephemeris_path)
+    for row in measurements.rows:
+        np.testing.assert_array_equal(combined[row], measurements[row])
+    for col in range(len(measurements)):
+        single = sv_models.add_sv_states_rinex(measurements.copy(cols=[col]), ephemeris_path)
+        np.testing.assert_allclose(combined[SV_KEYS[:-1], col], single[SV_KEYS[:-1]],
+                                   rtol=0, atol=1e-7, equal_nan=False)
+
+
+def test_add_sv_states_rinex_constellations(monkeypatch, all_gps_ephem, start_time):
+    """Only request selected satellites, and distinguish missing E06 from repeated G06.
+
+    Parameters
+    ----------
+    monkeypatch : pytest.MonkeyPatch
+        Replace the loader with a GPS-only result.
+    all_gps_ephem : gnss_lib_py.navdata.navdata.NavData
+        GPS broadcast ephemerides at the start of the trace.
+    start_time : float
+        GPS milliseconds at the start of the trace.
+    """
+    measurements = NavData()
+    measurements['gps_millis'] = np.full(3, start_time)
+    measurements['gnss_id'] = np.array(['gps', 'galileo', 'gps'])
+    measurements['sv_id'] = np.array([6, 6, 6])
+    requests = []
+
+    def load_ephem(_time, satellites, _path):
+        requests.append(satellites)
+        return all_gps_ephem.where('gnss_sv_id', 'G06')
+
+    monkeypatch.setattr(sv_models, 'get_time_cropped_rinex', load_ephem)
+    gps = sv_models.add_sv_states_rinex(measurements)
+    np.testing.assert_array_equal(gps['gnss_id'], ['gps', 'gps'])
+    assert requests == [['G06']]
+    with pytest.raises(RuntimeError, match='Some ephemeris data is missing for E06'):
+        sv_models.add_sv_states_rinex(measurements, constellations=['gps', 'galileo'])
+    with pytest.warns(RuntimeWarning, match='not available'):
+        assert len(sv_models.add_sv_states_rinex(measurements, constellations=['qzss'])) == 0
+    assert len(requests) == 2
+
+
 @pytest.mark.filterwarnings("ignore::RuntimeWarning")
 def test_filter_ephemeris_none(android_gps_l1, ephemeris_path):
     """Test the case when _filter_ephemeris_measurements is given None.

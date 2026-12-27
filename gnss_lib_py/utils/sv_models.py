@@ -20,7 +20,7 @@ import gnss_lib_py.utils.constants as consts
 from gnss_lib_py.utils.coordinates import ecef_to_el_az
 from gnss_lib_py.utils.time_conversions import gps_millis_to_tow
 from gnss_lib_py.utils.ephemeris_downloader import DEFAULT_EPHEM_PATH, load_ephemeris
-from gnss_lib_py.navdata.operations import loop_time, sort, concat, find_wildcard_indexes
+from gnss_lib_py.navdata.operations import concat, find_wildcard_indexes
 
 def add_sv_states(navdata, source = 'precise', file_paths = None,
                   download_directory = DEFAULT_EPHEM_PATH,
@@ -119,70 +119,95 @@ def add_sv_states_rinex(measurements, ephemeris_path= DEFAULT_EPHEM_PATH,
     """
     Add SV states (ECEF position and velocities) to measurements.
 
-    Given received measurements, add SV states for measurements corresponding
-    to received time and SV ID. If receiver position is given, that
-    position is used to calculate the delay between signal transmission
-    and reception, which is used to update the time at which the SV
-    states are calculated.
+    Signals and observation codes from the same satellite share its
+    broadcast ephemeris. Each observation retains its own GPS reception
+    time. If a receiver position is given, the first position in each
+    time interval is used to estimate the geometric propagation delay.
+    Otherwise states are evaluated at reception. Neither path uses
+    ``raw_pr_m`` to infer transmission time.
 
-    Columns for SV calculation: `gps_millis`, `gnss_id` and `sv_id`.
-    Columns for Rx based correction: x_rx*_m, y_rx*_m and z_rx*_m
+    Rows for SV calculation: ``gps_millis``, ``gnss_id`` and ``sv_id``.
+    Rows for Rx based correction: ``x_rx*_m``, ``y_rx*_m`` and ``z_rx*_m``.
 
     Parameters
     ----------
     measurements : gnss_lib_py.navdata.navdata.NavData
-        Recorded measurements with time of recpetion, GNSS ID and SV ID,
-        corresponding to which SV states are calculated
+        Recorded measurements with time of reception, GNSS ID and SV ID.
     ephemeris_path : string or path-like
         Location where ephemeris files are stored. Files will be
         downloaded if they don't exist for the given date and constellation.
-        If not given, default from
     constellations : list
-        List of GNSS IDs for constellations are to be used. Others will
-        be removed while processing the measurements
+        GNSS IDs of constellations to keep. Defaults to GPS.
     delta_t_dec : int
         Decimal places after which times are considered as belonging to
         the same discrete time interval.
 
     Returns
     -------
-    sv_states_all_time : gnss_lib_py.navdata.navdata.NavData
-        Input measurements with rows containing SV states appended.
+    measurements_subset : gnss_lib_py.navdata.navdata.NavData
+        Selected measurements in input order with SV state rows added.
     """
     measurements_subset, ephem, _ = \
         _filter_ephemeris_measurements(measurements, constellations, ephemeris_path)
-    sv_states_all_time = NavData()
-    # Loop through the measurement file per time step
-    for _, _, measure_frame in loop_time(measurements_subset,'gps_millis', \
-                                                             delta_t_decimals=delta_t_dec):
-        # Sort the satellites
-        rx_ephem, _, inv_sort_order = _sort_ephem_measures(measure_frame, ephem)
-        if rx_ephem.shape[1] != measure_frame.shape[1]: #pragma: no cover
-            raise RuntimeError('Some ephemeris data is missing')
-        try:
-            # The following statement raises a KeyError if rows don't exist
-            rx_rows_to_find = ['x_rx*_m', 'y_rx*_m', 'z_rx*_m']
-            rx_idxs = find_wildcard_indexes(measure_frame,
-                                                   rx_rows_to_find,
-                                                   max_allow=1)
-            rx_ecef = measure_frame[[rx_idxs["x_rx*_m"][0],
-                                     rx_idxs["y_rx*_m"][0],
-                                     rx_idxs["z_rx*_m"][0]]
-                                     ,0]
-            sv_states, _, _ = find_sv_location(measure_frame['gps_millis'], rx_ecef, rx_ephem)
-        except KeyError:
-            sv_states = find_sv_states(measure_frame['gps_millis'], rx_ephem)
-        # Reverse the sorting
-        sort(sv_states,ind=inv_sort_order,inplace=True)
-        # Add them to new rows
-        for row in sv_states.rows:
-            if row not in ('gps_millis','gnss_id','sv_id'):
-                measure_frame[row] = sv_states[row]
-        if len(sv_states_all_time)==0:
-            sv_states_all_time = measure_frame
+    if len(measurements_subset) == 0:
+        return measurements_subset
+
+    try:
+        rx_idxs = find_wildcard_indexes(measurements_subset,
+                                        ['x_rx*_m', 'y_rx*_m', 'z_rx*_m'], max_allow=1)
+    except KeyError:
+        rx_idxs = None
+
+    for cols, rx_ephem in _rinex_measurement_frames(measurements_subset, ephem, delta_t_dec):
+        gps_millis = measurements_subset['gps_millis', cols]
+        if rx_idxs is None:
+            sv_states = find_sv_states(gps_millis, rx_ephem)
         else:
-            sv_states_all_time = concat(sv_states_all_time, measure_frame)
-    return sv_states_all_time
+            rx_ecef = measurements_subset[[idx[0] for idx in rx_idxs.values()], cols[0]]
+            sv_states, _, _ = find_sv_location(gps_millis, rx_ecef, rx_ephem)
+        for row in sv_states.rows:
+            if row not in ('gps_millis', 'gnss_id', 'sv_id'):
+                if row not in measurements_subset.rows:
+                    measurements_subset[row] = np.nan
+                measurements_subset[row, cols] = sv_states[row]
+    return measurements_subset
+
+
+def _rinex_measurement_frames(measurements, ephem, delta_t_dec):
+    """Group observations and their broadcast ephemerides by epoch.
+
+    Parameters
+    ----------
+    measurements : gnss_lib_py.navdata.navdata.NavData
+        Observations from the selected constellations.
+    ephem : gnss_lib_py.navdata.navdata.NavData
+        Time-cropped broadcast ephemerides, one column per satellite.
+    delta_t_dec : int
+        Decimal places for grouping GPS milliseconds.
+
+    Yields
+    ------
+    cols : list of int
+        Column indices in the selected measurements.
+    rx_ephem : gnss_lib_py.navdata.navdata.NavData
+        One ephemeris column per observation, in the same order.
+    """
+    # get_time_cropped_rinex returns one record per GNSS/SV pair, not
+    # one per signal. Gather by ID rather than filtering by membership.
+    by_sat = {sat: col for col, sat in enumerate(np.atleast_1d(ephem['gnss_sv_id']))}
+    satellites = _combine_gnss_sv_ids(measurements)
+    try:
+        ephem_cols = np.array([by_sat[sat] for sat in satellites])
+    except KeyError as err:
+        raise RuntimeError(f"Some ephemeris data is missing for {err.args[0]}") from err
+
+    # Assign each observation to exactly one interval, even at boundaries.
+    frames = {}
+    times = np.atleast_1d(measurements['gps_millis'])
+    for col, time in enumerate(np.round(times, decimals=delta_t_dec)):
+        frames.setdefault(time, []).append(col)
+    for cols in frames.values():
+        yield cols, ephem.copy(cols=ephem_cols[cols])
 
 
 def add_visible_svs_for_trajectory(rx_states,
@@ -631,11 +656,13 @@ def _filter_ephemeris_measurements(measurements, constellations,
     keep_consts = req_const_set.intersection(rx_const_set)
 
     measurements_subset = measurements.where('gnss_id', keep_consts, condition="eq")
+    if len(measurements_subset) == 0:
+        return measurements_subset, NavData(), None
 
     # preprocessing of received quantities for downloading ephemeris file
-    eph_sv = _combine_gnss_sv_ids(measurements)
+    eph_sv = _combine_gnss_sv_ids(measurements_subset)
     lookup_sats = list(np.unique(eph_sv))
-    start_gps_millis = np.min(measurements['gps_millis'])
+    start_gps_millis = np.min(measurements_subset['gps_millis'])
     # Download the ephemeris file for all the satellites in the measurement files
     ephem = get_time_cropped_rinex(start_gps_millis, lookup_sats,
                                    ephemeris_path)
