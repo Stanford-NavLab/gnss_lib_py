@@ -153,13 +153,13 @@ def test_derived_df_equivalence(derived_path_2021, pd_df, derived_row_map):
                  }
     for s_key, s_value in signal_map.items():
         measure_df['signal_type'] = measure_df['signal_type'].replace(s_value,s_key)
-    measure_df.rename(columns=derived_row_map, inplace=True)
+    measure_df = measure_df.rename(columns=derived_row_map)
     measure_df = measure_df.drop(columns='corr_pr_m')
     derived_timestamps = pd_df['millisSinceGpsEpoch'].unique()
     mapper = dict(zip(derived_timestamps[1:],derived_timestamps[:-1]))
     pd_df = pd_df[pd_df['millisSinceGpsEpoch'] != pd_df.loc[0,'millisSinceGpsEpoch']]
     pd_df.loc[:,"millisSinceGpsEpoch"] = pd_df["millisSinceGpsEpoch"].replace(mapper)
-    pd_df.reset_index(drop=True, inplace=True)
+    pd_df = pd_df.reset_index(drop=True)
     pd.testing.assert_frame_equal(pd_df.sort_index(axis=1),
                                   measure_df.sort_index(axis=1),
                                   check_dtype=False, check_names=True)
