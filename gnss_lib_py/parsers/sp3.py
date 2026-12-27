@@ -6,11 +6,12 @@ __authors__ = "Sriramya Bhamidipati"
 __date__ = "09 June 2022"
 
 import os
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import numpy as np
 
 from gnss_lib_py.navdata.navdata import NavData
+from gnss_lib_py.parsers._precise import interpolate_precise
 from gnss_lib_py.utils.constants import CONSTELLATION_CHARS
 from gnss_lib_py.utils.time_conversions import gps_datetime_to_gps_millis
 
@@ -75,10 +76,9 @@ class Sp3(NavData):
                     # A new record
                     # Get the date
                     temp = dval.split()
-                    curr_time = datetime( int(temp[1]), int(temp[2]), \
-                                          int(temp[3]), int(temp[4]), \
-                                          int(temp[5]),int(float(temp[6])),\
-                                          tzinfo=timezone.utc )
+                    curr_time = datetime(int(temp[1]), int(temp[2]), int(temp[3]),
+                                         int(temp[4]), int(temp[5]), tzinfo=timezone.utc)
+                    curr_time += timedelta(seconds=float(temp[6]))
                     gps_millis_timestep = gps_datetime_to_gps_millis(curr_time)
 
                 if 'P' in dval[0]:
@@ -113,7 +113,8 @@ class Sp3(NavData):
             Instance of the NavData class that must include rows for
             ``gps_millis`` and ``gnss_sv_id``.
         window : int
-            Number of points to use in interpolation window.
+            Maximum number of distinct epochs per fit (at least two).
+            With one available epoch only the position is known.
         verbose : bool
             Flag (True/False) for whether to print intermediate steps useful
             for debugging/reviewing (the default is False)
@@ -140,41 +141,10 @@ class Sp3(NavData):
                 x_data = sp3_id["gps_millis"]
                 y_data = sp3_id[["x_sv_m","y_sv_m","z_sv_m"]]
 
-                if np.min(navdata_id_gps_millis) < x_data[0] \
-                    or np.max(navdata_id_gps_millis) > x_data[-1]:
-                    raise RuntimeError("sp3 data does not include "\
-                                     + "appropriate times in measurement"\
-                                     + " file for SV ",gnss_sv_id)
-
-                xyz_sv_m = np.zeros((6,len(navdata_id)))
-
-                # iterate through needed polynomials so don't repeat fit
-                insert_indexes = np.searchsorted(x_data,navdata_id_gps_millis)
-                for insert_index in np.unique(insert_indexes):
-                    max_index = min(len(sp3_id)-1,insert_index+int(window/2))
-                    min_index = max(0,insert_index-int(window/2))
-                    x_window = x_data[min_index:max_index]
-                    y_window = y_data[:,min_index:max_index]
-
-                    insert_index_idxs = np.argwhere(insert_indexes==insert_index)
-                    x_interpret = navdata_id_gps_millis[insert_index_idxs]
-
-                    # iterate through x,y, and z
-                    for xyz_index in range(3):
-                        poly = np.polynomial.polynomial.Polynomial.fit(x_window, y_window[xyz_index,:], deg=3)
-                        xyz_sv = poly(x_interpret)
-
-                        polyder = poly.deriv()
-                        vxyz_sv = polyder(x_interpret)
-
-                        xyz_sv_m[xyz_index,insert_index_idxs] = xyz_sv
-                        # multiply by 1000 since currently meters/milliseconds
-                        xyz_sv_m[xyz_index+3,insert_index_idxs] = vxyz_sv*1000
-
+                position, velocity = interpolate_precise(
+                    x_data, y_data.reshape(3, -1), navdata_id_gps_millis,
+                    window, f"sp3 for {gnss_sv_id}")
                 row_idx = navdata.argwhere("gnss_sv_id",gnss_sv_id)
-                navdata["x_sv_m",row_idx] = xyz_sv_m[0,:]
-                navdata["y_sv_m",row_idx] = xyz_sv_m[1,:]
-                navdata["z_sv_m",row_idx] = xyz_sv_m[2,:]
-                navdata["vx_sv_mps",row_idx] = xyz_sv_m[3,:]
-                navdata["vy_sv_mps",row_idx] = xyz_sv_m[4,:]
-                navdata["vz_sv_mps",row_idx] = xyz_sv_m[5,:]
+                for index, axis in enumerate("xyz"):
+                    navdata[f"{axis}_sv_m",row_idx] = position[index]
+                    navdata[f"v{axis}_sv_mps",row_idx] = velocity[index]
