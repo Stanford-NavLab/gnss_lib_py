@@ -6,11 +6,12 @@ __authors__ = "Sriramya Bhamidipati"
 __date__ = "09 June 2022"
 
 import os
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import numpy as np
 
 from gnss_lib_py.navdata.navdata import NavData
+from gnss_lib_py.parsers._precise import interpolate_precise
 from gnss_lib_py.utils.constants import CONSTELLATION_CHARS, C
 from gnss_lib_py.utils.time_conversions import gps_datetime_to_gps_millis
 
@@ -76,8 +77,8 @@ class Clk(NavData):
                                      day = int(timelist_val[4]), \
                                      hour = int(timelist_val[5]), \
                                      minute = int(timelist_val[6]), \
-                                     second = int(float(timelist_val[7])), \
                                      tzinfo=timezone.utc)
+                curr_time += timedelta(seconds=float(timelist_val[7]))
                 gps_millis_timestep = gps_datetime_to_gps_millis(curr_time)
                 gnss_sv_ids.append(gnss_sv_id)
                 gnss_id.append(CONSTELLATION_CHARS[gnss_sv_id[0]])
@@ -102,7 +103,8 @@ class Clk(NavData):
             Instance of the NavData class that must include rows for
             ``gps_millis`` and ``gnss_sv_id``
         window : int
-            Number of points to use in interpolation window.
+            Maximum number of distinct epochs per fit (at least two).
+            With one available epoch only the clock bias is known.
         verbose : bool
             Flag (True/False) for whether to print intermediate steps useful
             for debugging/reviewing (the default is False)
@@ -128,35 +130,9 @@ class Clk(NavData):
                 x_data = clk_id["gps_millis"]
                 y_data = clk_id["b_sv_m"]
 
-                if np.min(navdata_id_gps_millis) < x_data[0] \
-                    or np.max(navdata_id_gps_millis) > x_data[-1]:
-                    raise RuntimeError("clk data does not include all "\
-                                     + "times in measurement file.")
-
-                b_sv_m = np.zeros(len(navdata_id))
-                b_dot_sv_mps = np.zeros(len(navdata_id))
-
-                # iterate through needed polynomials so don't repeat fit
-                insert_indexes = np.searchsorted(x_data,navdata_id_gps_millis)
-                for insert_index in np.unique(insert_indexes):
-                    max_index = min(len(clk_id)-1,insert_index+int(window/2))
-                    min_index = max(0,insert_index-int(window/2))
-                    x_window = x_data[min_index:max_index]
-                    y_window = y_data[min_index:max_index]
-
-                    insert_index_idxs = np.argwhere(insert_indexes==insert_index)
-                    x_interpret = navdata_id_gps_millis[insert_index_idxs]
-
-                    poly = np.polynomial.polynomial.Polynomial.fit(x_window, y_window, deg=3)
-                    b_sv = poly(x_interpret)
-
-                    polyder = poly.deriv()
-                    b_dot_sv = polyder(x_interpret)
-
-                    b_sv_m[insert_index_idxs] = b_sv
-                    # multiply by 1000 since currently meters/milliseconds
-                    b_dot_sv_mps[insert_index_idxs] = b_dot_sv*1000
-
+                bias, drift = interpolate_precise(
+                    x_data, y_data.reshape(1, -1), navdata_id_gps_millis,
+                    window, f"clk for {gnss_sv_id}")
                 row_idx = navdata.argwhere("gnss_sv_id",gnss_sv_id)
-                navdata["b_sv_m",row_idx] = b_sv_m
-                navdata["b_dot_sv_mps",row_idx] = b_dot_sv_mps
+                navdata["b_sv_m",row_idx] = bias[0]
+                navdata["b_dot_sv_mps",row_idx] = drift[0]
