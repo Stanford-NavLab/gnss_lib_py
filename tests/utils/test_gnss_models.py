@@ -358,3 +358,39 @@ def test_add_measures_wrapper(android_measurements, android_state,
     measures_only_corr.in_rows(corr_rows)
     with pytest.raises(KeyError):
         measures_only_corr.in_rows(measure_rows)
+
+
+def test_add_measures_sv_order(android_gps_l1, android_state,
+                               ephemeris_path, iono_params):
+    """Test that added values stay with their satellite in any input order.
+
+    Parameters
+    ----------
+    android_gps_l1 : gnss_lib_py.navdata.navdata.NavData
+        NavData instance containing L1 measurements for received GPS
+        measurements.
+    android_state : gnss_lib_py.navdata.navdata.NavData
+        Instance of `NavData` containing `gps_millis` and Rx position
+        estimates from Android Derived.
+    ephemeris_path : string
+        The location where ephemeris files are read from or downloaded to
+        if they don't exist.
+    iono_params : np.ndarray
+        2x4 (first row, alpha and second row, beta) of ionospheric delay
+        parameters.
+
+    """
+    sv_rows = ['x_sv_m', 'y_sv_m', 'z_sv_m',
+               'vx_sv_mps', 'vy_sv_mps', 'vz_sv_mps', 'b_sv_m']
+    epoch = android_gps_l1.where('gps_millis',
+                                 android_gps_l1['gps_millis', 0], "eq")
+    # A rotation, unlike a reversal, is not its own inverse
+    order = np.roll(np.argsort(epoch['sv_id']), 2)
+    measurements = epoch.remove(sv_rows).copy(cols=order)
+
+    measures = gnss_models.add_measures(measurements, android_state,
+                                        ephemeris_path, iono_params)
+
+    for row in sv_rows[:3]:
+        np.testing.assert_allclose(measures[row], epoch[row, order],
+                                   rtol=0, atol=100)
