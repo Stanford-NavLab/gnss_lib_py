@@ -179,7 +179,7 @@ def add_measures(measurements, state_estimate,
         # Add required values to new rows
         if sv_posvel is not None:
             # Reverse the sorting to match the input measurements
-            sort(sv_posvel,ind=sorted_sats_ind,inplace=True)
+            sort(sv_posvel,ind=inv_sort_order,inplace=True)
         est_frame = NavData()
         if pseudorange:
             est_frame['est_pr_m'] = est_meas['est_pr_m']
